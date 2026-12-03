@@ -1,0 +1,1244 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<title>CDSC SwimManager</title>
+<style>
+:root{
+ --navy:#102d48;
+ --teal:#087e8b;
+ --bg:#f1f5f8;
+ --ink:#172e43;
+ --muted:#64788b;
+ --line:#dce5eb;
+ --white:#fff;
+}
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:var(--bg);
+ color:var(--ink);
+ font:15px/1.5 system-ui,Arial,sans-serif;
+}
+header{
+ display:flex;
+ align-items:center;
+ gap:14px;
+ background:var(--navy);
+ color:white;
+ padding:16px 24px;
+}
+header strong{font-size:20px}
+header small{color:#bdd9e7}
+.logo{
+ width:52px;height:52px;
+ display:grid;place-items:center;
+ background:var(--teal);
+ border-radius:12px;
+ font-weight:800;
+}
+small{display:block;color:var(--muted)}
+#logout{margin-left:auto}
+#layout{
+ display:grid;
+ grid-template-columns:235px minmax(0,1fr);
+ min-height:calc(100vh - 84px);
+}
+nav{background:var(--navy);padding:15px}
+nav button{
+ display:block;
+ width:100%;
+ text-align:left;
+ background:transparent;
+ color:#dcebf5;
+ margin-bottom:5px;
+}
+nav button.active,nav button:hover{
+ background:#24536b;
+}
+main{padding:24px;min-width:0}
+h1,h2,h3{margin:0 0 14px;line-height:1.25}
+h1{font-size:28px}
+h2{font-size:20px}
+h3{font-size:16px}
+.panel{
+ background:white;
+ border:1px solid var(--line);
+ border-radius:14px;
+ padding:20px;
+ margin-bottom:16px;
+}
+.center{max-width:500px;margin:35px auto}
+.grid{
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+ gap:12px;
+}
+.metric{
+ background:white;
+ border:1px solid var(--line);
+ border-radius:12px;
+ padding:16px;
+}
+.metric b{display:block;font-size:25px;color:var(--teal)}
+button{
+ border:0;
+ border-radius:8px;
+ padding:10px 14px;
+ background:var(--teal);
+ color:white;
+ font:inherit;
+ cursor:pointer;
+}
+button:disabled{opacity:.5;cursor:wait}
+.secondary{background:#e4edf2;color:var(--ink)}
+.danger{background:#a62c37}
+input,select,textarea{
+ width:100%;
+ border:1px solid #cbd8e1;
+ border-radius:8px;
+ padding:11px;
+ background:white;
+ color:var(--ink);
+ font:inherit;
+}
+textarea{min-height:80px}
+label{display:block;margin:12px 0}
+label span{display:block;font-weight:600;margin-bottom:4px}
+.bar{
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:10px;
+ margin-bottom:14px;
+}
+.bar>*{width:auto;max-width:100%}
+.error,.notice{
+ padding:12px;
+ border-radius:9px;
+ margin-bottom:14px;
+ white-space:pre-wrap;
+}
+.error{background:#ffebeb;color:#9b2525}
+.notice{background:#e0f2f1;color:#145d62}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{
+ text-align:left;padding:11px;
+ border-bottom:1px solid var(--line);
+ overflow-wrap:anywhere;
+ vertical-align:top;
+}
+th{background:#edf4f7;white-space:nowrap}
+details{margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+dl{
+ display:grid;
+ grid-template-columns:minmax(100px,1fr) 2fr;
+ gap:6px 15px;
+}
+dt{color:var(--muted)}
+dd{margin:0;overflow-wrap:anywhere}
+footer{color:var(--muted);font-size:12px;margin:20px 0}
+[hidden]{display:none!important}
+@media(max-width:750px){
+ #layout{display:block}
+ nav{display:flex;overflow:auto;padding:8px}
+ nav button{width:auto;white-space:nowrap;margin:0}
+ main{padding:13px}
+ header{padding:12px}
+ header strong{font-size:17px}
+ .center{margin:15px auto}
+}
+@media print{
+ header,nav,button,.bar,footer,#message{display:none!important}
+ #layout{display:block}
+ main{padding:0}
+ .panel{border:0}
+}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="logo">CDSC</div>
+ <div>
+  <strong>CDSC SwimManager</strong>
+  <small>BEST CHARACTER, BEST SWIMMER</small>
+ </div>
+ <button id="logout" hidden>Keluar</button>
+</header>
+
+<div id="layout">
+ <nav id="nav" hidden></nav>
+ <main>
+  <div id="message" role="status"></div>
+  <div id="content"></div>
+  <footer>CADASARI SWIMMING CLUB • EST. 2019</footer>
+ </main>
+</div>
+
+<script type="module">
+
+import {createClient} from
+'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+
+const $=id=>document.getElementById(id);
+const root=$('content');
+const nav=$('nav');
+
+let db;
+let identity=null;
+let selected='';
+let epoch=0;
+let active='';
+let recovering=false;
+
+let month=new Date().toLocaleDateString(
+ 'sv-SE',{timeZone:'Asia/Jakarta'}
+).slice(0,7);
+
+const roles={
+ manager:'Manager',
+ field_admin:'Admin Lapangan',
+ finance_admin:'Admin Keuangan',
+ guardian:'Wali Atlet'
+};
+
+const labels={
+ full_name:'Nama lengkap',
+ nickname:'Nama panggilan',
+ member_code:'ID anggota',
+ class_name:'Kelas',
+ program_name:'Program',
+ membership_status:'Status keanggotaan',
+ attendance_status:'Kehadiran',
+ time_ms:'Waktu (milidetik)',
+ formatted_time:'Catatan waktu',
+ outstanding_amount:'Sisa tagihan',
+ deposit_balance:'Saldo deposit',
+ usable_remaining_sessions:'Sisa sesi aktif',
+ target_name:'Target keterampilan',
+ actual_achievement:'Capaian',
+ evaluation_notes:'Evaluasi',
+ next_focus:'Fokus berikutnya',
+ records:'Daftar data',
+ summary:'Ringkasan',
+ period_month:'Periode',
+ report_title:'Judul laporan',
+ document_title:'Judul dokumen',
+ invoice_number:'Nomor invoice',
+ status:'Status',
+ profile:'Profil atlet',
+ attendance:'Kehadiran',
+ development:'Perkembangan',
+ personal_bests:'Personal Best',
+ finance:'Keuangan',
+ packages:'Paket latihan',
+ deposit:'Deposit',
+ documents:'Dokumen',
+ quick_stats:'Ringkasan utama'
+};
+
+const label=k=>labels[k]||
+ k.replace(/^p_/,'').replaceAll('_',' ');
+
+const money=v=>new Intl.NumberFormat('id-ID',{
+ style:'currency',
+ currency:'IDR',
+ maximumFractionDigits:0
+}).format(v);
+
+function fmt(v,k=''){
+ if(v==null)return '—';
+ if(typeof v==='boolean')return v?'Ya':'Tidak';
+ if(typeof v==='number'&&
+ /amount|fee|price|deposit_balance|verified_payment|deposit_used|surplus/.test(k))
+ return money(v);
+ return String(v);
+}
+
+function el(tag,text,cls){
+ let n=document.createElement(tag);
+ if(text!==undefined)n.textContent=String(text);
+ if(cls)n.className=cls;
+ return n;
+}
+
+function add(p,tag,text,cls){
+ let n=el(tag,text,cls);
+ p.append(n);
+ return n;
+}
+
+function panel(p,title){
+ let n=add(p,'section',undefined,'panel');
+ if(title)add(n,'h2',title);
+ return n;
+}
+
+function msg(text='',bad=false){
+ let n=$('message');
+ n.textContent=text;
+ n.className=text?(bad?'error':'notice'):'';
+}
+
+async function run(fn,b){
+ let token=epoch;
+ if(b)b.disabled=true;
+ try{
+  msg();
+  await fn();
+ }catch(e){
+  if(token===epoch||!root.children.length)
+   msg(e.message||String(e),true);
+ }finally{
+  if(b)b.disabled=false;
+ }
+}
+
+function btn(p,text,fn,secondary=false){
+ let b=add(p,'button',text,secondary?'secondary':'');
+ b.type='button';
+ b.onclick=()=>run(fn,b);
+ return b;
+}
+
+function field(f,name,title,type='text',opts){
+ let l=add(f,'label');
+ add(l,'span',title);
+ let n=add(l,opts?'select':type==='textarea'?'textarea':'input');
+ n.name=name;
+ if(opts){
+  for(let x of opts){
+   let o=add(n,'option',x[1]);
+   o.value=x[0];
+  }
+ }else if(type!=='textarea')n.type=type;
+ n.required=true;
+ return n;
+}
+
+function clear(){
+ epoch++;
+ root.replaceChildren();
+ nav.replaceChildren();
+ nav.hidden=true;
+ $('logout').hidden=true;
+ identity=null;
+ selected='';
+ active='';
+ msg();
+}
+
+async function rpc(name,args={}){
+ let {data,error}=await db.rpc(name,args);
+ if(error)throw Error(name+': '+error.message);
+ return data;
+}
+
+async function query(t,cols){
+ let {data,error}=await db.from(t).select(cols).limit(100);
+ if(error)throw Error(t+': '+error.message);
+ return data;
+}
+
+function table(p,rows,cols){
+ if(!Array.isArray(rows)||!rows.length){
+  add(p,'p','Belum ada data.');
+  return;
+ }
+ cols=cols||Object.keys(rows[0]).filter(k=>
+ !['id','athlete_id','guardian_id','package_id',
+ 'record_id','report_id','document_id','invoice_id'].includes(k)
+ &&(rows[0][k]===null||typeof rows[0][k]!=='object')
+ );
+ if(!cols.length){
+  rows.forEach(r=>render(p,r));
+  return;
+ }
+ let w=add(p,'div',undefined,'scroll');
+ let t=add(w,'table');
+ let h=add(add(t,'thead'),'tr');
+ cols.forEach(k=>add(h,'th',label(k)));
+ let body=add(t,'tbody');
+ rows.forEach(r=>{
+  let tr=add(body,'tr');
+  cols.forEach(k=>add(tr,'td',fmt(r[k],k)));
+ });
+}
+
+function render(p,d,depth=0){
+ if(depth>7)return;
+ if(d==null){add(p,'p','Belum ada data.');return;}
+ if(Array.isArray(d)){
+  if(!d.length){add(p,'p','Belum ada data.');return;}
+  if(d.every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+   table(p,d);
+   if(d.some(x=>Object.values(x).some(v=>v&&typeof v==='object'))){
+    d.forEach((x,i)=>{
+     let z=add(p,'details');
+     add(z,'summary','Detail '+(i+1));
+     render(z,x,depth+1);
+    });
+   }
+  }else d.forEach(x=>render(p,x,depth+1));
+  return;
+ }
+ if(typeof d!=='object'){add(p,'p',fmt(d));return;}
+ let dl=add(p,'dl');
+ Object.entries(d).forEach(([k,v])=>{
+  if(v&&typeof v==='object')return;
+  if(k.endsWith('_id')||k==='generated_at')return;
+  add(dl,'dt',label(k));
+  add(dl,'dd',fmt(v,k));
+ });
+ Object.entries(d).forEach(([k,v])=>{
+  if(!v||typeof v!=='object')return;
+  let z=add(p,'details');
+  z.open=depth<1;
+  add(z,'summary',label(k));
+  render(z,v,depth+1);
+ });
+}
+
+// =============================================
+// SUPABASE CONNECTION
+// =============================================
+
+function validKey(key){
+ if(key.startsWith('sb_publishable_'))return true;
+ try{
+  let part=key.split('.')[1]
+    .replaceAll('-','+').replaceAll('_','/');
+  return JSON.parse(atob(part)).role==='anon';
+ }catch{return false;}
+}
+
+function setup(){
+ clear();
+ let p=panel(root,'Hubungkan Supabase');
+ p.classList.add('center');
+
+ add(p,'p','Masukkan konfigurasi proyek CadasariSwimming.');
+ add(p,'small','Gunakan publishable key atau legacy anon key. Jangan gunakan service_role atau secret key.');
+
+ let f=add(p,'form');
+ field(f,'url','Project URL','url');
+ field(f,'key','Publishable / anon key','text');
+
+ let b=add(f,'button','Simpan & sambungkan');
+
+ f.onsubmit=e=>{
+  e.preventDefault();
+  run(async()=>{
+   let url=f.elements.url.value.trim().replace(/\/$/,'');
+   let key=f.elements.key.value.trim();
+
+   if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url))
+    throw Error('Project URL tidak valid.');
+
+   if(!validKey(key))
+    throw Error('Gunakan publishable key atau anon key.');
+
+   localStorage.setItem('cdsc_connection',JSON.stringify({url,key}));
+   try{await connect({url,key});}
+   catch(e){setup();msg(e.message,true);}
+  },b);
+ };
+}
+
+async function connect(c){
+ if(!validKey(c.key))throw Error('Jenis API key tidak diizinkan.');
+
+ db=createClient(c.url,c.key,{
+  auth:{
+   persistSession:true,
+   autoRefreshToken:true,
+   detectSessionInUrl:true
+  }
+ });
+
+ db.auth.onAuthStateChange(event=>{
+  if(event==='PASSWORD_RECOVERY'){
+   recovering=true;
+   setTimeout(resetForm,0);
+  }
+  if(event==='SIGNED_OUT'){
+   recovering=false;
+   clear();
+   login();
+  }
+  if(event==='SIGNED_IN'&&!recovering&&!identity){
+   setTimeout(()=>run(boot),0);
+  }
+ });
+
+ if(!recovering)await boot();
+}
+
+// =============================================
+// AUTHENTICATION
+// =============================================
+
+function login(register=false){
+ clear();
+ let p=panel(root,register?'Registrasi wali':'Masuk SwimManager');
+ p.classList.add('center');
+
+ add(p,'p',register?
+ 'Daftar menggunakan email aktif, kemudian ajukan aktivasi kepada manager.':
+ 'Gunakan akun CDSC yang telah terdaftar.');
+
+ let f=add(p,'form');
+ field(f,'email','Email','email');
+ field(f,'password','Password','password').minLength=6;
+ let b=add(f,'button',register?'Daftar':'Masuk');
+
+ f.onsubmit=e=>{
+  e.preventDefault();
+  run(async()=>{
+   let credentials={
+    email:f.elements.email.value.trim(),
+    password:f.elements.password.value
+   };
+
+   let result=register?
+    await db.auth.signUp({
+     ...credentials,
+     options:{
+      emailRedirectTo:location.origin+location.pathname
+     }
+    }):
+    await db.auth.signInWithPassword(credentials);
+
+   if(result.error)throw result.error;
+
+   if(register&&!result.data.session){
+    msg('Periksa email untuk verifikasi akun.');
+    return;
+   }
+
+   try{await boot();}
+   catch(e){clear();login();msg(e.message,true);}
+  },b);
+ };
+
+ let bar=add(p,'div',undefined,'bar');
+
+ btn(bar,register?'Kembali masuk':'Daftar wali',
+ ()=>login(!register),true);
+
+ btn(bar,'Lupa password',async()=>{
+  let email=f.elements.email;
+  if(!email.reportValidity())return;
+
+  let {error}=await db.auth.resetPasswordForEmail(
+   email.value.trim(),
+   {redirectTo:location.origin+location.pathname}
+  );
+
+  if(error)throw error;
+  msg('Periksa email untuk tautan reset password.');
+ },true);
+
+ btn(p,'Ubah koneksi Supabase',async()=>{
+  await db.auth.signOut();
+  localStorage.removeItem('cdsc_connection');
+  location.reload();
+ },true);
+}
+
+function resetForm(){
+ clear();
+ let p=panel(root,'Password baru');
+ p.classList.add('center');
+ let f=add(p,'form');
+ field(f,'password','Password baru','password').minLength=6;
+ let b=add(f,'button','Simpan password');
+
+ f.onsubmit=e=>{
+  e.preventDefault();
+  run(async()=>{
+   let {error}=await db.auth.updateUser({
+    password:f.elements.password.value
+   });
+   if(error)throw error;
+   recovering=false;
+   history.replaceState(null,'',location.pathname);
+   await boot();
+  },b);
+ };
+}
+
+async function boot(){
+ if(recovering)return;
+ clear();
+ let token=epoch;
+
+ let {data,error}=await db.auth.getSession();
+ if(error)throw error;
+ if(!data.session){login();return;}
+
+ let user=await db.auth.getUser();
+ if(user.error)throw user.error;
+
+ let p=await db.from('profiles')
+ .select('id,full_name,role,is_active')
+ .eq('id',user.data.user.id)
+ .maybeSingle();
+
+ if(p.error)throw p.error;
+ if(token!==epoch)return;
+
+ identity=p.data||{role:'guardian',is_active:false};
+ $('logout').hidden=false;
+
+ if(identity.role==='guardian'){
+  await guardianHome();
+  return;
+ }
+
+ if(!roles[identity.role]||!identity.is_active){
+  panel(root,'Akun belum aktif');
+  return;
+ }
+
+ await adminPage('dashboard');
+}
+
+$('logout').onclick=async()=>{
+ clear();
+ try{
+  let {error}=await db.auth.signOut();
+  if(error)throw error;
+  login();
+ }catch(e){login();msg(e.message,true);}
+};
+
+function menu(items,fn){
+ nav.replaceChildren();
+ nav.hidden=false;
+ items.forEach(([key,title])=>{
+  let b=btn(nav,title,()=>fn(key));
+  b.classList.toggle('active',key===active);
+ });
+}
+
+// =============================================
+// ATHLETE ROOM
+// =============================================
+
+const guardianMenus=[
+ ['dashboard','Ringkasan'],
+ ['attendance','Absensi'],
+ ['skill','Perkembangan'],
+ ['pb','Personal Best'],
+ ['events','Tes & Lomba'],
+ ['finance','Keuangan'],
+ ['documents','Dokumen']
+];
+
+async function guardianHome(){
+ let token=++epoch;
+ root.replaceChildren();
+ nav.replaceChildren();
+ nav.hidden=true;
+
+ let home=await rpc('get_my_athlete_room_home');
+
+ if(token!==epoch)return;
+
+ let list=Array.isArray(home.athletes)?home.athletes:[];
+
+ if(!list.length){
+  let p=panel(root,'Athlete Room');
+  render(p,home);
+
+  if(['guardian_registration','verification_required',
+      'account_rejected'].includes(home.route)){
+   let f=add(p,'form');
+   field(f,'name','Nama wali');
+   field(f,'phone','Nomor WhatsApp','tel').required=false;
+   let b=add(f,'button','Ajukan aktivasi');
+
+   f.onsubmit=e=>{
+    e.preventDefault();
+    run(async()=>{
+     await rpc('submit_guardian_account',{
+      p_full_name:f.elements.name.value.trim(),
+      p_phone:f.elements.phone.value.trim()||null
+     });
+     await guardianHome();
+    },b);
+   };
+  }
+
+  btn(p,'Perbarui status',guardianHome,true);
+  return;
+ }
+
+ selected=list.some(a=>a.athlete_id===selected)?
+ selected:list[0].athlete_id;
+
+ identity.athletes=list;
+ await guardianPage('dashboard');
+}
+
+async function guardianPage(key){
+ let token=++epoch;
+ active=key;
+ root.replaceChildren();
+ menu(guardianMenus,guardianPage);
+
+ let p=panel(root,'Athlete Room');
+ let bar=add(p,'div',undefined,'bar');
+ let sel=add(bar,'select');
+
+ identity.athletes.forEach(a=>{
+  let o=add(sel,'option',a.full_name||a.nickname||a.member_code);
+  o.value=a.athlete_id;
+ });
+
+ sel.value=selected;
+ sel.onchange=()=>{
+  selected=sel.value;
+  run(()=>guardianPage(key));
+ };
+
+ let periodInput=add(bar,'input');
+ periodInput.type='month';
+ periodInput.value=month;
+ periodInput.onchange=()=>{
+  if(!periodInput.value)return;
+  month=periodInput.value;
+  run(()=>guardianPage(key));
+ };
+
+ btn(bar,'Refresh',guardianHome,true);
+
+ let a={p_athlete_id:selected};
+ let period={...a,p_period_month:month+'-01'};
+ let area=panel(root,guardianMenus.find(x=>x[0]===key)[1]);
+
+ add(area,'p','Memuat data…');
+
+ try{
+  let d;
+
+  if(key==='dashboard')
+   d=await rpc('get_my_athlete_room_dashboard',period);
+
+  if(key==='attendance')
+   d=await rpc('get_my_athlete_attendance_summary',period);
+
+  if(key==='skill')
+   d=await rpc('get_my_athlete_skill_progress',a);
+
+  if(key==='pb')
+   d=await rpc('get_my_athlete_personal_bests',a);
+
+  if(key==='events')
+   d=await rpc('get_my_athlete_event_results',a);
+
+  if(key==='finance')
+   d=await rpc('get_my_athlete_finance_overview',period);
+
+  if(key==='documents')
+   d=await rpc('get_my_athlete_documents',{
+    ...period,p_include_void:true
+   });
+
+  if(token!==epoch)return;
+
+  area.replaceChildren();
+
+  if(key==='dashboard'&&d.quick_stats){
+   let grid=add(area,'div',undefined,'grid');
+   Object.entries(d.quick_stats).forEach(([k,v])=>{
+    let x=add(grid,'div',undefined,'metric');
+    add(x,'h3',label(k));
+    render(x,v);
+   });
+   let rest={...d};
+   delete rest.quick_stats;
+   render(area,rest);
+   return;
+  }
+
+  if(key==='documents'&&Array.isArray(d.records)){
+   if(!d.records.length)add(area,'p','Belum ada dokumen terbit.');
+
+   d.records.forEach(doc=>{
+    let row=panel(area,doc.title||doc.document_type);
+    add(row,'p',fmt(doc.document_date)+' • '+fmt(doc.document_status));
+
+    btn(row,'Buka dokumen',async()=>{
+     let current=epoch;
+     let detail=await rpc('get_my_athlete_document_detail',{
+      ...a,
+      p_document_id:doc.document_id,
+      p_source_type:doc.source_type
+     });
+     if(current!==epoch)return;
+     area.replaceChildren();
+     btn(area,'Kembali',()=>guardianPage('documents'),true);
+     btn(area,'Cetak / PDF',()=>window.print());
+     render(area,detail);
+    });
+   });
+   return;
+  }
+
+  render(area,d);
+
+ }catch(e){
+  if(token===epoch){
+   area.replaceChildren();
+   add(area,'p','Data tidak dapat ditampilkan.');
+   msg(e.message,true);
+   btn(area,'Periksa kembali akses',guardianHome,true);
+  }
+ }
+}
+
+// =============================================
+// ADMIN MODULES
+// =============================================
+
+const adminTitles={
+ dashboard:'Dashboard',
+ membership:'Keanggotaan',
+ training:'Latihan & Absensi',
+ development:'Perkembangan & Prestasi',
+ finance:'Keuangan',
+ reports:'Reporting Center',
+ guardians:'Aktivasi Wali'
+};
+
+const adminModules={
+ dashboard:[],
+ membership:[
+  ['athletes','id,member_code,full_name,nickname,class_id,program_id,status,joined_date'],
+  ['classes','id,name'],
+  ['programs','id,name']
+ ],
+ training:[
+  ['training_sessions','id,session_date,session_number,start_time,end_time,location,attendance_closed_at'],
+  ['attendance','id,session_id,athlete_id,class_id,program_id,attendance_status'],
+  ['team_members','id,team_code,full_name,position,is_coach,is_active']
+ ],
+ development:[
+  ['skill_progress','id,attendance_id,target_code,status,actual_achievement'],
+  ['time_records','id,athlete_id,swim_event_code,time_ms,pool_length_m,result_status'],
+  ['performance_events','id,name,event_type,event_date,location']
+ ],
+ finance:[
+  ['training_packages','id,athlete_id,period_id,session_quota,agreed_price,status,grace_until'],
+  ['training_payment_confirmations','id,athlete_id,amount,payment_date,payment_method,status'],
+  ['deposit_ledger','id,athlete_id,entry_type,amount,entry_date'],
+  ['billing_invoices','id,athlete_id,invoice_number,billed_amount,outstanding_amount,status']
+ ],
+ reports:[
+  ['athlete_reports','id,athlete_id,report_title,report_type_code,report_version,status,published_at'],
+  ['monthly_closings','id,period_id,closing_status']
+ ],
+ guardians:[]
+};
+
+const adminAccess={
+ manager:Object.keys(adminModules),
+ field_admin:['dashboard','membership','training'],
+ finance_admin:['dashboard','finance','reports']
+};
+
+async function adminPage(key){
+ if(!identity||!adminAccess[identity.role]?.includes(key))
+  throw Error('Menu tidak tersedia untuk akun ini.');
+
+ let token=++epoch;
+ active=key;
+ root.replaceChildren();
+
+ menu(adminAccess[identity.role].map(
+ k=>[k,adminTitles[k]]),adminPage);
+
+ add(root,'h1',adminTitles[key]);
+ add(root,'p',roles[identity.role]+' • '+(identity.full_name||''));
+
+ if(key==='dashboard'){
+  await adminDashboard(token);
+  return;
+ }
+
+ if(key==='guardians'){
+  actionsFor(key,root);
+  let p=panel(root,'Daftar akun wali');
+
+  try{
+   let d=await rpc('list_guardian_accounts');
+   if(token!==epoch)return;
+   let rows=Array.isArray(d)?d:d.records||d.accounts||[];
+   table(p,rows);
+  }catch(e){if(token===epoch)add(p,'p',e.message,'error');}
+
+  return;
+ }
+
+ actionsFor(key,root);
+
+ for(let [t,cols] of adminModules[key]){
+  if(token!==epoch)return;
+  let p=panel(root,label(t));
+  let loading=add(p,'p','Memuat…');
+
+  try{
+   let rows=await query(t,cols);
+   if(token!==epoch)return;
+   loading.remove();
+
+   table(p,rows,cols.split(',').filter(k=>
+    !k.endsWith('_id')&&k!=='id'
+   ));
+
+   add(p,'small','Menampilkan maksimal 100 baris pertama.');
+
+  }catch(e){
+   if(token!==epoch)return;
+   loading.textContent=e.message;
+   loading.className='error';
+  }
+ }
+
+ if(['membership','training'].includes(key))
+  add(root,'p','Modul ini masih dalam mode baca. Formulir input membutuhkan kontrak RPC tahap 02–03.','notice');
+}
+
+async function adminDashboard(token){
+ let p=panel(root,'Ringkasan operasional');
+ let grid=add(p,'div',undefined,'grid');
+
+ let targets=identity.role==='manager'?
+ [
+  ['athletes','Atlet'],
+  ['training_sessions','Sesi latihan'],
+  ['athlete_reports','Laporan atlet'],
+  ['guardian_accounts','Akun wali'],
+  ['team_members','Tim CDSC']
+ ]:identity.role==='field_admin'?
+ [
+  ['training_sessions','Sesi latihan'],
+  ['attendance','Absensi'],
+  ['team_members','Tim CDSC']
+ ]:
+ [
+  ['training_packages','Paket latihan'],
+  ['training_payment_confirmations','Pembayaran'],
+  ['billing_invoices','Invoice']
+ ];
+
+ for(let [t,title] of targets){
+  let c=add(grid,'div',undefined,'metric');
+  add(c,'small',title);
+  let value=add(c,'b','…');
+
+  let {count,error}=await db.from(t)
+    .select('*',{count:'exact',head:true});
+
+  if(token!==epoch)return;
+  value.textContent=error?'Tidak tersedia':String(count??0);
+ }
+
+ add(p,'small','Data aktual Supabase sesuai hak akses akun.');
+}
+
+// =============================================
+// RPC ACTION CONFIGURATION
+// =============================================
+// Format:
+// nama RPC, judul, daftar parameter.
+// Tanda ? berarti parameter opsional.
+// Validasi resmi tetap dilakukan oleh Supabase.
+
+const actionForms={
+ development:[
+  ['set_skill_target','Tetapkan target',
+   'attendance_id:uuid,target_code,notes?'],
+  ['save_skill_progress','Catat perkembangan',
+   'attendance_id:uuid,target_code,status,actual_achievement,distance_m:number?,duration_s:number?,next_focus?'],
+  ['save_development_report','Susun evaluasi',
+   'attendance_id:uuid,summary'],
+  ['publish_development_report','Terbitkan evaluasi',
+   'attendance_id:uuid'],
+  ['unpublish_development_report','Tarik evaluasi',
+   'attendance_id:uuid,reason'],
+  ['create_performance_event','Buat tes / lomba',
+   'name,type,date:date,location?,notes?'],
+  ['save_event_result','Catat hasil kegiatan',
+   'event_id:uuid,athlete_id:uuid,label,rank:number?,medal?,notes?'],
+  ['save_skill_test_result','Catat tes keterampilan',
+   'event_id:uuid,athlete_id:uuid,target_code,status,achievement,notes?'],
+  ['save_time_record','Catat waktu renang',
+   'athlete_id:uuid,attendance_id:nullable,event_result_id:nullable,swim_event_code,pool_length_m:number,start_type,timing_method,source,time_ms:number,result_status?,attempt_no:number?,notes?'],
+  ['void_time_record','Batalkan catatan waktu',
+   'id:uuid,reason']
+ ],
+ finance:[
+  ['create_finance_period','Buat periode',
+   'period_month:date'],
+  ['create_training_package','Buat paket latihan',
+   'athlete_id:uuid,plan_code,period_id:uuid'],
+  ['activate_training_package','Aktifkan paket',
+   'package_id:uuid'],
+  ['allocate_package_attendance','Alokasikan kehadiran',
+   'package_id:uuid,attendance_id:uuid,notes?'],
+  ['submit_training_payment','Input pembayaran',
+   'athlete_id:uuid,amount:number,payment_date:date,payment_method,payment_reference,notes?'],
+  ['verify_training_payment','Verifikasi pembayaran',
+   'payment_id:uuid,approved:boolean,rejection_reason?'],
+  ['allocate_training_payment','Alokasikan pembayaran',
+   'payment_id:uuid,package_id:uuid,amount:number,notes?'],
+  ['apply_package_deposit','Gunakan deposit',
+   'package_id:uuid,amount:number,notes?'],
+  ['preview_package_billing','Pratinjau tagihan',
+   'package_id:uuid'],
+  ['prepare_package_reconciliation','Siapkan rekonsiliasi',
+   'package_id:uuid,notes?'],
+  ['finalize_package_reconciliation','Finalisasi rekonsiliasi',
+   'package_id:uuid,notes?'],
+  ['prepare_billing_invoice','Siapkan invoice',
+   'package_id:uuid,due_date:date?,notes?'],
+  ['issue_billing_invoice','Terbitkan invoice',
+   'invoice_id:uuid'],
+  ['void_billing_invoice','Batalkan invoice',
+   'invoice_id:uuid,reason']
+ ],
+ guardians:[
+  ['review_guardian_account','Setujui / tolak wali',
+   'guardian_id:uuid,approved:boolean,reason'],
+  ['suspend_guardian_account','Nonaktifkan wali',
+   'guardian_id:uuid,reason'],
+  ['restore_guardian_account','Pulihkan akun wali',
+   'guardian_id:uuid,reason'],
+  ['grant_guardian_athlete_access','Hubungkan wali dan atlet',
+   'athlete_id:uuid,guardian_id:uuid,relationship,reason'],
+  ['revoke_guardian_athlete_access','Cabut akses wali',
+   'athlete_id:uuid,guardian_id:uuid,reason']
+ ],
+ reports:[
+  ['prepare_daily_athlete_report','Siapkan laporan harian',
+   'attendance_id:uuid,evaluation_notes?,next_focus?'],
+  ['prepare_monthly_athlete_report','Siapkan rapor bulanan',
+   'athlete_id:uuid,period_id:uuid,evaluation_notes?,next_focus?'],
+  ['publish_athlete_report','Terbitkan laporan',
+   'report_id:uuid,reason?'],
+  ['prepare_athlete_event_report','Siapkan laporan tes / lomba',
+   'athlete_id:uuid,event_id:uuid,evaluation_notes?,next_focus?'],
+  ['publish_athlete_event_report','Terbitkan laporan kegiatan',
+   'report_id:uuid,reason?']
+ ]
+};
+
+const choices={
+ type:['test','competition'],
+ status:['introduction','developing','consistent'],
+ plan_code:['REG4','REG8','PRE12','PRI4','SEM4'],
+ payment_method:['Transfer','QRIS','Tunai'],
+ relationship:['Ayah','Ibu','Wali','Lainnya'],
+ pool_length_m:['25','50'],
+ start_type:['push','dive'],
+ timing_method:['manual','automatic'],
+ source:['internal','official'],
+ result_status:['valid'],
+ medal:['gold','silver','bronze']
+};
+
+const lookups={
+ athlete_id:['athletes','id,member_code,full_name','id'],
+ guardian_id:['guardian_accounts','guardian_id,requested_name,registered_email','guardian_id'],
+ package_id:['training_packages','id,athlete_id,package_number,status','id'],
+ period_id:['finance_periods','id,period_month,status','id'],
+ attendance_id:['attendance','id,athlete_id,session_id,attendance_status','id'],
+ event_id:['performance_events','id,name,event_date','id'],
+ event_result_id:['event_results','id,event_label,athlete_id','id'],
+ payment_id:['training_payment_confirmations','id,athlete_id,amount,status','id'],
+ report_id:['athlete_reports','id,report_title,status','id'],
+ invoice_id:['billing_invoices','id,invoice_number,status','id'],
+ target_code:['skill_targets','code,name','code'],
+ swim_event_code:['swim_events','code,stroke,distance_m','code']
+};
+
+function actionsFor(key,parent){
+ let specs=actionForms[key]||[];
+
+ if(key==='finance'&&identity.role!=='finance_admin')
+  specs=specs.filter(x=>x[0]==='preview_package_billing');
+
+ if(key==='reports'&&identity.role!=='manager')return;
+ if(!specs.length)return;
+
+ let p=panel(parent,'Pusat tindakan');
+ add(p,'small','Pilih tindakan dan isi formulir. Penyimpanan serta validasi dilakukan oleh RPC Supabase.');
+
+ let sel=add(p,'select');
+ let first=add(sel,'option','Pilih tindakan…');
+ first.value='';
+
+ specs.forEach((x,i)=>{
+  let o=add(sel,'option',x[1]);
+  o.value=String(i);
+ });
+
+ let area=add(p,'div');
+
+ sel.onchange=()=>{
+  area.replaceChildren();
+  if(sel.value==='')return;
+
+  let [name,title,spec]=specs[Number(sel.value)];
+  let form=add(area,'form');
+  let inputs=[];
+
+  for(let item of spec.split(',')){
+   let optional=item.endsWith('?');
+   let clean=item.replace(/\?$/,'');
+   let [key,type='text']=clean.split(':');
+
+   let opts=type==='boolean'?
+    [['true','Ya'],['false','Tidak']]:
+    choices[key]?.map(v=>[v,v]);
+
+   let n=field(
+    form,key,label(key),
+    type==='date'?'date':
+    type==='number'?'number':
+    ['notes','reason','summary','evaluation_notes','next_focus'].includes(key)?
+    'textarea':'text',
+    opts
+   );
+
+   n.required=!optional&&type!=='nullable';
+
+   if(opts){
+    let empty=el('option','— Pilih —');
+    empty.value='';
+    n.prepend(empty);
+    n.value='';
+   }
+
+   if(type==='number')n.step='any';
+
+   if(lookups[key]&&!opts){
+    let bar=add(form,'div',undefined,'bar');
+
+    btn(bar,'Pilih '+label(key),async()=>{
+     let [t,cols,id]=lookups[key];
+     let rows=await query(t,cols);
+
+     let old=bar.querySelector('select');
+     if(old)old.remove();
+
+     let pick=add(bar,'select');
+     let first=add(pick,'option','Pilih data');
+     first.value='';
+
+     rows.forEach(row=>{
+      let description=Object.entries(row)
+       .filter(([k])=>k!==id)
+       .map(([k,v])=>fmt(v,k)).join(' • ');
+
+      let option=add(pick,'option',description||row[id]);
+      option.value=row[id];
+     });
+
+     pick.onchange=()=>{n.value=pick.value;};
+
+     if(!rows.length)msg('Belum ada data yang dapat dipilih.');
+    },true);
+   }
+
+   inputs.push({key,type,optional,n});
+  }
+
+  let b=add(form,'button',title);
+
+  form.onsubmit=e=>{
+   e.preventDefault();
+
+   run(async()=>{
+    let payload={};
+
+    for(let item of inputs){
+     let {key,type,optional,n}=item;
+     let value=n.value.trim();
+     let arg='p_'+key;
+
+     if(!value&&optional)continue;
+
+     if(!value&&type==='nullable'){
+      payload[arg]=null;
+      continue;
+     }
+
+     if(!value)throw Error('Isi '+label(key));
+
+     if(type==='number'){
+      let number=Number(value);
+      if(!Number.isFinite(number))throw Error('Angka tidak valid.');
+      payload[arg]=number;
+     }else if(type==='boolean'){
+      payload[arg]=value==='true';
+     }else{
+      payload[arg]=value;
+     }
+    }
+
+    if(name==='save_time_record'){
+     let a=payload.p_attendance_id;
+     let r=payload.p_event_result_id;
+     if(Boolean(a)===Boolean(r))
+      throw Error('Pilih salah satu sumber: absensi atau hasil kegiatan.');
+    }
+
+    if(!name.startsWith('preview_')){
+     if(!confirm('Jalankan '+title+' pada database CDSC?'))return;
+    }
+
+    let result=await rpc(name,payload);
+
+    if(!area.isConnected)return;
+
+    let box=panel(area,'Hasil tindakan');
+    render(box,result??'Berhasil disimpan');
+    msg('RPC berhasil dijalankan.');
+
+    btn(box,'Muat ulang data',()=>adminPage(key),true);
+
+   },b);
+  };
+ };
+}
+
+// =============================================
+// APPLICATION START
+// =============================================
+
+try{
+ let cfg=JSON.parse(localStorage.getItem('cdsc_connection')||'null');
+
+ if(cfg&&cfg.url&&cfg.key){
+  await connect(cfg);
+ }else{
+  setup();
+ }
+}catch(e){
+ setup();
+ msg(e.message||String(e),true);
+}
+
+</script>
+</body>
+</html>
